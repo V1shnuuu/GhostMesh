@@ -3,7 +3,7 @@
 import { motion } from 'framer-motion';
 import { Sidebar } from '../../components/sidebar';
 import { WalletButton } from '../../components/wallet-button';
-import { MOCK_CONTRACT_ADDRESS } from '../../types';
+import { CONTRACT_ADDRESS, NETWORK_LABEL } from '../../lib/midnight';
 import {
   BookOpen,
   Cpu,
@@ -28,7 +28,7 @@ const sections = [
 
 • Frontend — Next.js 15 application with React 19, Framer Motion animations, and TailwindCSS
 • Wallet Layer — Lace wallet integration via Midnight.js SDK for transaction signing
-• Compact Contract — CredentialRegistry.compact deployed on Midnight Preprod
+• Compact Contract — CredentialRegistry.compact, called through findDeployedContract()
 • Proof Server — Zero-knowledge proof generation and verification
 • Managed Artifacts — Compiled circuits and verification keys in the managed/ directory`,
   },
@@ -60,8 +60,8 @@ The private witness never leaves the user's device. The Compact circuit uses it 
 
 • Account address for identity on the Midnight network
 • Transaction signing for registerCredential() and verifyCredential() calls
-• Network selection (Preprod/Preview)
-• Balance display in tMIDN tokens
+• Network selection, checked against NEXT_PUBLIC_MIDNIGHT_NETWORK_ID
+• Balance display in NIGHT
 
 Connect your wallet using the button in the header or dashboard.`,
   },
@@ -94,8 +94,8 @@ verifyCredential(credentialHash, issuer, timestamp) → Boolean
 isCredentialActive(credentialHash) → Boolean
   — Checks if a credential has active status
 
-Contract Address: ${MOCK_CONTRACT_ADDRESS}
-Network: Midnight Preprod`,
+Contract Address: ${CONTRACT_ADDRESS ?? '(not deployed — set NEXT_PUBLIC_MIDNIGHT_CONTRACT_ADDRESS)'}
+Network: ${NETWORK_LABEL}`,
   },
 ];
 

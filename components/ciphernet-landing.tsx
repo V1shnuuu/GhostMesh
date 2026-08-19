@@ -24,7 +24,8 @@ import {
 } from 'lucide-react';
 import { SiteHeader } from './site-header';
 import { SiteFooter } from './site-footer';
-import { VerificationAnimation } from './verification-animation';
+import { PrivacyDemo } from './privacy-demo';
+import { NETWORK_LABEL } from '../lib/midnight';
 import { WalletButton } from './wallet-button';
 import { Badge } from './ui/badge';
 
@@ -84,7 +85,7 @@ const workflowSteps = [
 const architectureLayers = [
   { title: 'Frontend', description: 'Next.js 15 + React 19 + Framer Motion', icon: Blocks },
   { title: 'Midnight.js SDK', description: 'Wallet connection + circuit calls', icon: Wallet },
-  { title: 'Compact Contract', description: 'CredentialRegistry on Preprod', icon: FileCheck2 },
+  { title: 'Compact Contract', description: 'CredentialRegistry, called via findDeployedContract', icon: FileCheck2 },
   { title: 'Proof Server', description: 'ZK proof generation + validation', icon: Cpu },
   { title: 'Managed Circuits', description: 'Compiled circuits + verification keys', icon: Lock },
 ];
@@ -172,7 +173,7 @@ function HeroSection() {
           <div className="rounded-2xl border border-white/6 bg-[#0A0A0A]/80 p-6 backdrop-blur-xl shadow-panel-lg">
             <div className="grid gap-4 md:grid-cols-3">
               <HeroInfoCard label="Contract" value="CredentialRegistry" accent="emerald" />
-              <HeroInfoCard label="Network" value="Midnight Preprod" accent="cyan" />
+              <HeroInfoCard label="Network" value={NETWORK_LABEL} accent="cyan" />
               <HeroInfoCard label="Privacy" value="Zero Knowledge" accent="emerald" />
             </div>
           </div>
@@ -423,7 +424,7 @@ function PrivacyDemoSection() {
           description="Run a live verification demo. Notice how the credential data is never revealed — only the verification result is shared."
         />
         <div className="mx-auto max-w-2xl">
-          <VerificationAnimation credentialName="Bachelor of Computer Science" />
+          <PrivacyDemo credentialName="Bachelor of Computer Science" />
         </div>
       </div>
     </section>

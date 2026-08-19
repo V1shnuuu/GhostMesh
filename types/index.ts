@@ -5,9 +5,16 @@ export interface WalletState {
   address: string | null;
   network: string;
   balance: string | null;
+  /** Name reported by the connected wallet, e.g. "Lace". */
+  walletName: string | null;
+  /** Human-readable reason the last connection attempt failed. */
+  error: string | null;
 }
 
 export type CredentialStatus = 'active' | 'revoked' | 'pending';
+
+/** Whether a result came from a real circuit call or the offline stand-in. */
+export type ExecutionMode = 'live' | 'simulated';
 
 export interface Credential {
   id: string;
@@ -18,6 +25,13 @@ export interface Credential {
   status: CredentialStatus;
   registeredAt: string;
   txHash: string;
+  /**
+   * Issuance timestamp in seconds, as passed to the circuit. Verification has to
+   * replay the exact same value, so it is stored rather than recomputed.
+   */
+  timestamp: string;
+  /** How this record was produced. Never present a `simulated` record as on-chain. */
+  mode: ExecutionMode;
 }
 
 export interface VerificationResult {
@@ -26,7 +40,7 @@ export interface VerificationResult {
   issuer: string;
   timestamp: string;
   circuitExecutionTime: number;
-  proofSize: number;
+  mode: ExecutionMode;
 }
 
 export type ActivityEventType =
@@ -60,25 +74,4 @@ export interface ContractInfo {
   network: string;
   credentialCount: number;
   verificationCount: number;
-}
-
-// NOTE: This is an illustrative placeholder address for the prototype UI.
-// The contract is not yet deployed to Midnight Preprod — see README "Project Status".
-export const MOCK_CONTRACT_ADDRESS = '0x8a9b…(demo — not yet deployed)';
-export const MOCK_NETWORK = 'Midnight Preprod (simulated)';
-export const MOCK_CHAIN_ID = 'midnight-preprod-1';
-
-/**
- * Lace DApp Connector interfaces based on Midnight's injected provider.
- */
-export interface MidnightLaceProvider {
-  enable: () => Promise<MidnightLaceAPI>;
-  isEnabled: () => Promise<boolean>;
-  apiVersion: string;
-  name: string;
-}
-
-export interface MidnightLaceAPI {
-  state: () => Promise<{ address: string }>; // Abstracted for demo purposes
-  submitTransaction: (tx: unknown) => Promise<string>;
 }

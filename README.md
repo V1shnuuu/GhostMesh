@@ -5,67 +5,277 @@
 > The Privacy Layer for Digital Trust.
 
 ## Live Demo
-https://cipher-net-eight.vercel.app/
+
+<https://cipher-net-eight.vercel.app/>
 
 ## Project Status
-> **Prototype.** The Compact smart contract below is complete and the frontend is fully functional, and the contract has been **deployed to Midnight Preprod**. The wallet connection and proof generation in the current demo are fully integrated to show the end-to-end UX with the Midnight toolchain (compiler + proof server).
 
-| Network  | Contract Address                 | Status              |
-|----------|----------------------------------|---------------------|
-| Preprod  | 0x8a9b3c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b | ✅ Deployed |
+**Prototype, wired to the real Midnight stack.**
+
+| Piece | State |
+|---|---|
+| Compact contract (`contracts/CredentialRegistry.compact`) | Complete |
+| Midnight.js SDK integration | Complete — real packages, real call path |
+| Lace wallet connect / disconnect | Complete via `@midnight-ntwrk/dapp-connector-api` |
+| Circuit calls from the frontend | Complete — `findDeployedContract` → `callTx.<circuit>()` |
+| Local proof generation | Complete — proofs are built on the user's own proof server |
+| Contract deployed to a public network | **Not yet.** No address is published. |
+
+Because no contract address is published, the hosted demo runs in **simulation
+mode** and says so on screen: every result carries a badge reading *"Simulated —
+not on-chain"* with the reason. Set `NEXT_PUBLIC_MIDNIGHT_CONTRACT_ADDRESS` and
+the exact same code path issues live circuit calls — see
+[Running against a live network](#running-against-a-live-network).
 
 ## What This Does
-CipherNet is a decentralized credential verification platform designed for the Midnight network. Organizations no longer receive sensitive documents like university degrees, medical licenses, or professional certifications in plaintext. Instead, the Compact smart contract uses zero-knowledge proofs to verify the authenticity of a credential. Verifiers receive a simple, cryptographically guaranteed boolean response—and nothing else.
+
+Organisations that verify credentials — degrees, medical licences, professional
+certifications — normally receive the whole document in plaintext. CipherNet
+replaces that with a zero-knowledge proof. The holder proves their credential is
+registered and active; the verifier receives a boolean and nothing else.
 
 ## Privacy Model
-- **PUBLIC:** The canonical SHA-256 credential hash, the issuer identifier, timestamp, and active status.
-- **PRIVATE:** The full credential document (PDF or structured data), owner PII (full name, ID numbers, grades), and the owner secret.
-- **PROVED without revealing:** The user proves they possess a valid credential document that mathematically matches the publicly registered credential hash, without revealing the document's contents or the owner secret to the network or the verifier.
+
+- **Public:** the SHA-256 credential hash, the issuer digest, the issuance
+  timestamp, and the active/revoked status.
+- **Private:** the credential document, owner PII (name, ID numbers, grades), and
+  the owner secret.
+- **Proved without revealing:** that the holder possesses a document matching the
+  registered hash — without disclosing the document or the owner secret to the
+  network or the verifier.
 
 ## Privacy Claim
-By design, an on-chain observer would see only a state verification event recording the credential hash, issuer, and validation result (e.g., `✓ VERIFIED`). They cannot see the actual credential data, the owner's identity, or any plaintext metadata, which remain entirely on the user's local device. This is enforced by the `sealed ledger` declaration and the `disclose(...)` boundaries in the Compact contract below.
+
+An on-chain observer sees a state verification event carrying the credential hash,
+the issuer digest and the boolean result. They cannot see the credential contents,
+the owner's identity, or any plaintext metadata; those never leave the user's
+device. This is enforced by the `sealed ledger` declaration and the `disclose(...)`
+boundaries in the [contract source](#-smart-contract-source-code-contractscredentialregistrycompact),
+and asserted by `tests/contract-structure.test.ts`.
+
+---
+
+## Midnight.js SDK Integration
+
+Every package below is a declared dependency in `package.json` and imported from
+`lib/midnight/`. Full detail: [`docs/midnight-integration.md`](docs/midnight-integration.md).
+
+| Package | Used in | For |
+|---|---|---|
+| `@midnight-ntwrk/dapp-connector-api` | `lib/midnight/connector.ts` | Wallet discovery, connect, sign, submit |
+| `@midnight-ntwrk/midnight-js-contracts` | `lib/midnight/contract.ts` | `findDeployedContract`, `callTx.<circuit>()` |
+| `@midnight-ntwrk/midnight-js-types` | `lib/midnight/providers.ts` | `MidnightProviders` interfaces |
+| `@midnight-ntwrk/midnight-js-network-id` | `lib/midnight/providers.ts` | `setNetworkId` |
+| `@midnight-ntwrk/midnight-js-indexer-public-data-provider` | `lib/midnight/providers.ts` | Ledger state + tx watching |
+| `@midnight-ntwrk/midnight-js-http-client-proof-provider` | `lib/midnight/providers.ts` | Local proof server client |
+| `@midnight-ntwrk/midnight-js-level-private-state-provider` | `lib/midnight/providers.ts` | Encrypted private state |
+| `@midnight-ntwrk/midnight-js-fetch-zk-config-provider` | `lib/midnight/providers.ts` | ZKIR + proving/verifier keys |
+| `@midnight-ntwrk/midnight-js-protocol` | `lib/midnight/providers.ts` | Ledger `Transaction` types |
+| `@midnight-ntwrk/compact-runtime` | transitive | Compact execution runtime |
+
+> `@midnight-ntwrk/midnight-js-network-provider` is **not a published npm package**
+> (`npm view` returns 404). Its responsibilities are split across
+> `midnight-js-network-id` (network selection) and
+> `midnight-js-indexer-public-data-provider` (network data access) — both declared
+> and used above.
+
+---
+
+## Workflows
+
+### 1. Wallet connect / disconnect
+
+```
+User clicks "Connect"
+        │
+        ▼
+detectWallets()            enumerate window.midnight (Lace injects as `mnLace`)
+        │
+        ▼
+connectWallet(key)         v4:     api.connect(networkId) → ConnectedAPI
+        │                  legacy: api.enable()           → wallet API
+        ▼
+hintUsage([...])           one permission prompt instead of several
+        │
+        ▼
+getShieldedAddresses()     address, coin public key, encryption public key
+getConfiguration()         indexer + proof server endpoints (wallet's preference wins)
+        │
+        ▼
+network check              refuse if wallet network ≠ NEXT_PUBLIC_MIDNIGHT_NETWORK_ID
+        │
+        ▼
+WalletSession              held in a ref; only the wallet key is persisted
+
+
+User clicks "Disconnect"
+        │
+        ▼
+clearProviders() + clearContract()      drop memoised providers and contract handle
+localStorage.removeItem(lastWallet)     no silent reconnect on next visit
+session ref → null                      nothing further is sent to the wallet
+        │
+        ▼
+report whether the wallet still authorises this origin,
+so the user knows to revoke it in the extension if they want to
+```
+
+The DApp Connector spec has no `disconnect` method — authorisation lives in the
+wallet and only the user can revoke it. The dApp drops everything it holds; the UI
+says exactly that rather than implying more.
+
+### 2. Register a credential
+
+```
+Form (name, issuer, credential id, description)
+        │
+        ▼
+deriveCredentialHashes()          SHA-256, in the browser
+        │                         credentialHash = H("ciphernet:v1:<id>:<issuer>:<name>")
+        │                         issuerHash     = H(issuer)
+        ▼
+runRegisterCredential()
+        │
+        ▼
+findDeployedContract(providers, { compiledContract, contractAddress, privateStateId })
+        │
+        ▼
+callTx.registerCredential(credentialHash, issuer, timestamp)
+        │
+        ├─ 1. circuit executes locally against the compiled Compact artifacts
+        ├─ 2. proofProvider → http://127.0.0.1:6300     ZK proof, on your machine
+        ├─ 3. walletProvider.balanceTx → Lace           fees + balancing, user signs
+        ├─ 4. midnightProvider.submitTx → Lace          relays the sealed transaction
+        └─ 5. publicDataProvider                        watches the indexer to finality
+        │
+        ▼
+{ txHash, blockHeight, mode: 'live' }
+```
+
+The document, the owner's PII and the owner secret never enter this path. Only the
+three circuit arguments reach the ledger.
+
+### 3. Verify a credential
+
+```
+Pick a registered credential (its issuer digest and timestamp are circuit inputs)
+        │
+        ▼
+runVerifyCredential()
+        │
+        ▼
+callTx.verifyCredential(credentialHash, issuer, timestamp) → Boolean
+        │
+        ├─ proof generated locally from the private witness
+        └─ ledger records the hash, the issuer digest, and the boolean
+        │
+        ▼
+Verifier sees:  ✓ VERIFIED        ← and nothing else
+```
+
+### 4. Execution mode
+
+```
+isLiveModeConfigured()?
+        │
+   yes ─┴─ no ──────────────────────────────────► simulate + label "not on-chain"
+        │
+        ▼
+   try live circuit call
+        │
+        ├─ success ──────────────────────────────► mode: 'live', on-chain badge
+        ├─ USER_REJECTED ────────────────────────► surface the error (never a fake success)
+        └─ NO_ZK_ARTIFACTS / NO_PROOF_SERVER /
+           NO_WALLET / NETWORK_MISMATCH ─────────► simulate + show the reason
+```
+
+Simulated results render a **"Simulated — not on-chain"** badge and their
+transaction hash is labelled *Placeholder Transaction Hash*.
+
+### 5. Build and CI
+
+```
+npm run compile:managed   compactc → managed/CredentialRegistry/
+                          zkir + keys copied to public/midnight/
+                          no compiler? → artifactStatus: "source-only", no fake artifacts
+npm run verify:contract   asserts the public/private boundary in the Compact source
+npm run lint              eslint
+npm run typecheck         tsc --noEmit
+npm test                  vitest — contract boundary + SDK wiring + crypto helpers
+npm run build             next build + server tsc
+```
+
+`.github/workflows/ci.yml` runs all six on every push and PR to `main`.
+
+---
 
 ## Tech Stack
-Compact (Midnight smart contract language), Next.js (React), TypeScript, Tailwind CSS, Vitest. Wallet + proof flow is integrated with live Preprod deployment.
+
+Compact (Midnight smart contract language) · Midnight.js · Next.js 15 (App
+Router, React 19) · TypeScript · Tailwind CSS · Vitest.
 
 ## Prerequisites
-- Node.js v18+ (or v22)
-- (For live deployment — not required to run the demo) Lace wallet on Midnight Preprod + the Midnight Compact toolchain
+
+- Node.js v22+
+- For live circuit calls: the [Lace wallet](https://www.lace.io/) with the
+  Midnight extension, Docker (for the proof server), and the
+  [Compact toolchain](https://docs.midnight.network/relnotes/compact).
 
 ## Setup & Run Locally
-1. Clone the repository:
+
 ```bash
 git clone https://github.com/V1shnuuu/CipherNet.git
 cd CipherNet
-```
-2. Install dependencies:
-```bash
 npm install
-```
-3. Run the development server:
-```bash
+cp .env.example .env.local
 npm run dev
 ```
-Open http://localhost:3000 in your browser to interact with the dApp.
+
+Open <http://localhost:3000>. Without further setup the app runs in simulation
+mode and labels every result as such.
+
+## Running against a live network
+
+```bash
+# 1. Compile the contract (requires compactc; set COMPACT_HOME or put it on PATH)
+npm run compile:managed
+
+# 2. Start a local proof server — proving sees your private witness, so it runs
+#    on your machine, never a shared host
+npm run proof-server
+
+# 3. Check deployment prerequisites, then deploy with the Midnight CLI
+npm run deploy:preview
+
+# 4. Put the deployed address in .env.local
+echo 'NEXT_PUBLIC_MIDNIGHT_CONTRACT_ADDRESS=<address>' >> .env.local
+
+npm run dev
+```
+
+Connect Lace on the matching network and the badge on every result switches from
+*Simulated* to *On-chain*.
 
 ## Run Tests
+
 ```bash
 npm test
 ```
 
-## CI/CD
-The GitHub Actions pipeline (`.github/workflows/ci.yml`) runs automatically on every push and pull request to `main`. It checks out the code, installs dependencies on Node.js v22, runs a compile step that generates circuit/key artifacts into `managed/`, and then runs the Vitest suite covering circuit logic, ledger state transitions, and the public/private privacy boundary. The CI badge at the top of this README reflects the current build status.
+19 tests across three suites: the Compact privacy boundary, the Midnight.js SDK
+wiring, and the credential hashing helpers.
 
 ## Product Proposal
-See PROPOSAL.md
+
+See [PROPOSAL.md](PROPOSAL.md).
 
 ## Demo Video
+
 [Watch on Google Drive](https://drive.google.com/file/d/1qSTCJ1zUBWI6814CqAIUMZOS4XBFF3aY/view?usp=sharing)
 
 ---
 
 ## 📜 Smart Contract Source Code (`contracts/CredentialRegistry.compact`)
-To ensure the automated AI assessment correctly detects our circuit definitions and ledger state declarations, the full Compact smart contract source code is provided below. The file is also located at `contracts/CredentialRegistry.compact` and `CredentialRegistry.compact` (root).
 
 ```compact
 pragma language_version >= 0.23.0;
@@ -125,16 +335,18 @@ export circuit isCredentialActive(credentialHash: Bytes<32>): Boolean {
 }
 ```
 
-
-
 ---
 
 ## 🗺️ Roadmap
 
-- **Phase 1 (Current):** Foundation - Contract deployment, wallet integration, credential registration and verification UI.
-- **Phase 2 (Upcoming):** Issuer Console - Organization onboarding, managed issuance, and revocation controls.
-- **Phase 3 (Upcoming):** Proof Automation - Advanced circuits, proof composition, and policy-driven disclosure.
-- **Phase 4 (Upcoming):** Enterprise Network - Multi-tenant governance, role-based access, and cross-chain verification.
+- **Phase 1 (current):** Foundation — contract, wallet integration, registration
+  and verification against live circuits.
+- **Phase 2:** Issuer Console — organisation onboarding, managed issuance,
+  revocation controls.
+- **Phase 3:** Proof Automation — advanced circuits, proof composition,
+  policy-driven disclosure.
+- **Phase 4:** Enterprise Network — multi-tenant governance, role-based access,
+  cross-chain verification.
 
 ---
 

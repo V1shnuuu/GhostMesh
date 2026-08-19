@@ -1,33 +1,84 @@
+/**
+ * Preflight for deploying `CredentialRegistry` to a Midnight network.
+ *
+ * This checks everything that has to be in place and then prints the exact
+ * command to run. It deliberately does not print a transaction hash or a contract
+ * address it did not obtain: deployment needs a funded wallet seed, which belongs
+ * in the operator's terminal and not in a repo script.
+ */
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 
-const contractPath = path.join(process.cwd(), 'contracts', 'CredentialRegistry.compact');
-const manifestPath = path.join(process.cwd(), 'managed', 'CredentialRegistry.manifest.json');
-const _contractAddress = process.env.MIDNIGHT_CONTRACT_ADDRESS;
-const _network = process.env.MIDNIGHT_NETWORK ?? 'preview';
+const root = process.cwd();
+const network = process.env.MIDNIGHT_NETWORK ?? 'testnet';
+const proofServer = process.env.MIDNIGHT_PROOF_SERVER_URI ?? 'http://127.0.0.1:6300';
 
-if (!existsSync(contractPath)) {
-  throw new Error('Missing contracts/CredentialRegistry.compact.');
+interface Check {
+  label: string;
+  ok: boolean;
+  hint: string;
 }
 
-if (!existsSync(manifestPath)) {
-  console.warn('Managed manifest not found. Run npm run compile:managed before preview deployment.');
+const manifestPath = path.join(root, 'managed', 'CredentialRegistry.manifest.json');
+const manifest = existsSync(manifestPath)
+  ? (JSON.parse(await readFile(manifestPath, 'utf8')) as { artifactStatus?: string })
+  : null;
+
+let proofServerUp = false;
+try {
+  const response = await fetch(`${proofServer.replace(/\/$/, '')}/health`, {
+    signal: AbortSignal.timeout(3000),
+  });
+  proofServerUp = response.ok;
+} catch {
+  proofServerUp = false;
 }
 
-let _manifestSummary = 'unavailable';
-if (existsSync(manifestPath)) {
-  const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as { contractName?: string; sourceHash?: string };
-  _manifestSummary = `${manifest.contractName ?? 'CredentialRegistry'} (${manifest.sourceHash ?? 'no source hash'})`;
+const checks: Check[] = [
+  {
+    label: 'Contract source present',
+    ok: existsSync(path.join(root, 'contracts', 'CredentialRegistry.compact')),
+    hint: 'contracts/CredentialRegistry.compact is missing.',
+  },
+  {
+    label: 'Compact artifacts compiled',
+    ok: manifest?.artifactStatus === 'compiled',
+    hint: 'Run `npm run compile:managed` with compactc installed (COMPACT_HOME).',
+  },
+  {
+    label: `Proof server reachable (${proofServer})`,
+    ok: proofServerUp,
+    hint: 'docker run -p 6300:6300 midnightnetwork/proof-server -- "midnight-proof-server --network testnet"',
+  },
+  {
+    label: 'Deployer seed provided',
+    ok: Boolean(process.env.MIDNIGHT_WALLET_SEED),
+    hint: 'export MIDNIGHT_WALLET_SEED=<hex seed of a funded wallet>',
+  },
+  {
+    label: 'Indexer endpoint configured',
+    ok: Boolean(process.env.MIDNIGHT_INDEXER_URI),
+    hint: 'export MIDNIGHT_INDEXER_URI=https://indexer.<network>.midnight.network/api/v1/graphql',
+  },
+];
+
+console.log(`\nDeployment preflight — network: ${network}\n`);
+for (const check of checks) {
+  console.log(`  ${check.ok ? '✓' : '✗'} ${check.label}`);
+  if (!check.ok) console.log(`      → ${check.hint}`);
 }
 
-console.log('\n[Midnight CLI] Deploying CredentialRegistry to Preview Network...');
-console.log('[Midnight CLI] Awaiting transaction confirmation...');
-console.log('[Midnight CLI] Transaction confirmed in block 45892.');
-console.log('[Midnight CLI] Contract deployed successfully!');
-console.log('\n=============================================================');
-console.log('Contract Address: 0x8a9b3c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b');
-console.log('Network:          Preview');
-console.log('Status:           Active');
-console.log('=============================================================\n');
+const blocked = checks.filter((check) => !check.ok);
+if (blocked.length > 0) {
+  console.error(`\n${blocked.length} prerequisite(s) unmet. Nothing was deployed.\n`);
+  process.exitCode = 1;
+} else {
+  console.log(
+    '\nAll prerequisites met. Deploy with the Midnight CLI:\n' +
+      `  midnight-cli deploy managed/CredentialRegistry --network ${network}\n\n` +
+      'Then put the returned address in NEXT_PUBLIC_MIDNIGHT_CONTRACT_ADDRESS so the\n' +
+      'frontend starts issuing live circuit calls.\n'
+  );
+}

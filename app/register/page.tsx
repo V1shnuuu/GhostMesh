@@ -3,69 +3,96 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useWallet } from '../../lib/wallet-provider';
-import { simulateRegisterCredential, sha256Hash } from '../../lib/midnight-mock';
+import { deriveCredentialHashes, runRegisterCredential, MidnightError } from '../../lib/midnight';
 import { Sidebar } from '../../components/sidebar';
 import { WalletButton } from '../../components/wallet-button';
+import { ExecutionModeBadge } from '../../components/execution-mode-badge';
 import { Input } from '../../components/ui/input';
 import { Textarea } from '../../components/ui/textarea';
-import { Wallet, Loader2, CheckCircle2, Hash, ArrowLeft } from 'lucide-react';
+import { Wallet, Loader2, CheckCircle2, Hash, ArrowLeft, AlertTriangle } from 'lucide-react';
 import Link from 'next/link';
-import type { Credential } from '../../types';
+import type { Credential, ExecutionMode } from '../../types';
 
 type RegisterStep = 'form' | 'hashing' | 'submitting' | 'success';
 
+interface RegisterResult {
+  hash: string;
+  txHash: string;
+  mode: ExecutionMode;
+  fallbackReason: string | null;
+}
+
 export default function RegisterPage() {
-  const { wallet, connect, addCredential, logActivity } = useWallet();
+  const { wallet, session, connect, addCredential, logActivity } = useWallet();
   const [step, setStep] = useState<RegisterStep>('form');
   const [progress, setProgress] = useState('');
+  const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({
     name: '',
     issuer: '',
     description: '',
     credentialId: '',
   });
-  const [result, setResult] = useState<{ hash: string; txHash: string } | null>(null);
+  const [result, setResult] = useState<RegisterResult | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name || !form.issuer || !form.credentialId) return;
 
+    setError(null);
     setStep('hashing');
-    setProgress('Generating SHA-256 credential hash...');
-    const credentialHash = await sha256Hash(`${form.credentialId}:${form.issuer}:${form.name}`);
-    await new Promise((r) => setTimeout(r, 800));
+    setProgress('Deriving SHA-256 credential hash locally…');
+
+    // Only these three values ever reach the circuit; the document, the owner's
+    // PII and the owner secret stay on this device.
+    const hashes = await deriveCredentialHashes(form);
 
     setStep('submitting');
-    const issuerHash = await sha256Hash(form.issuer);
-    const timestamp = Date.now().toString();
+    try {
+      const res = await runRegisterCredential(session, hashes, setProgress);
 
-    const res = await simulateRegisterCredential(
-      credentialHash,
-      issuerHash,
-      timestamp,
-      (s) => setProgress(s)
-    );
+      const credential: Credential = {
+        id: `cred-${Date.now()}`,
+        name: form.name,
+        issuer: form.issuer,
+        description: form.description,
+        credentialHash: hashes.credentialHashHex,
+        status: 'active',
+        registeredAt: new Date().toISOString(),
+        txHash: res.txHash,
+        timestamp: hashes.timestamp.toString(),
+        mode: res.mode,
+      };
 
-    setProgress('Requesting Lace wallet signature for transaction...');
-    await new Promise((r) => setTimeout(r, 1500));
+      addCredential(credential);
+      logActivity(
+        'credential_registered',
+        'Credential Registered',
+        `${form.name} by ${form.issuer}${res.mode === 'simulated' ? ' (simulated)' : ''}`,
+        res.txHash
+      );
+      logActivity(
+        'circuit_executed',
+        'Circuit Executed',
+        `registerCredential() ${res.mode === 'live' ? 'confirmed' : 'simulated'} in ${Math.round(res.elapsedMs)}ms`,
+        res.txHash
+      );
 
-    const credential: Credential = {
-      id: `cred-${Date.now()}`,
-      name: form.name,
-      issuer: form.issuer,
-      description: form.description,
-      credentialHash,
-      status: 'active',
-      registeredAt: new Date().toISOString(),
-      txHash: res.txHash,
-    };
-
-    addCredential(credential);
-    logActivity('credential_registered', 'Credential Registered', `${form.name} by ${form.issuer}`, res.txHash);
-    logActivity('circuit_executed', 'Circuit Executed', `registerCredential() completed in ${Math.round(res.executionTimeMs)}ms`, res.txHash);
-
-    setResult({ hash: credentialHash, txHash: res.txHash });
-    setStep('success');
+      setResult({
+        hash: hashes.credentialHashHex,
+        txHash: res.txHash,
+        mode: res.mode,
+        fallbackReason: res.fallbackReason,
+      });
+      setStep('success');
+    } catch (err) {
+      setError(
+        err instanceof MidnightError || err instanceof Error
+          ? err.message
+          : 'The registration transaction could not be completed.'
+      );
+      setStep('form');
+    }
   };
 
   const content = (
@@ -89,7 +116,7 @@ export default function RegisterPage() {
         >
           <Wallet className="h-8 w-8 text-white/15 mb-3" />
           <p className="text-sm text-white/40">Connect your wallet to register credentials</p>
-          <button onClick={connect} className="mt-4 inline-flex items-center gap-2 rounded-xl border border-[rgba(0,245,160,0.2)] bg-[rgba(0,245,160,0.06)] px-5 py-2.5 text-sm font-medium text-white">
+          <button onClick={() => void connect()} className="mt-4 inline-flex items-center gap-2 rounded-xl border border-[rgba(0,245,160,0.2)] bg-[rgba(0,245,160,0.06)] px-5 py-2.5 text-sm font-medium text-white">
             <Wallet className="h-4 w-4 text-[#00F5A0]" />
             Connect Wallet
           </button>
@@ -105,6 +132,12 @@ export default function RegisterPage() {
               onSubmit={handleSubmit}
               className="space-y-5 rounded-2xl border border-white/6 bg-[#0A0A0A] p-6"
             >
+              {error && (
+                <div className="flex gap-2 rounded-xl border border-amber-400/20 bg-amber-400/5 px-4 py-3">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                  <p className="whitespace-pre-line text-xs leading-relaxed text-white/60">{error}</p>
+                </div>
+              )}
               <Input
                 id="cred-name"
                 label="Credential Name"
@@ -174,18 +207,27 @@ export default function RegisterPage() {
               >
                 <CheckCircle2 className="h-16 w-16 text-[#00F5A0] mb-4" />
               </motion.div>
-              <h2 className="text-xl font-bold text-white">Credential Registered!</h2>
-              <p className="mt-2 text-sm text-white/40 max-w-md">
-                {form.name} has been successfully registered on the Midnight ledger.
+              <h2 className="text-xl font-bold text-white">
+                {result.mode === 'live' ? 'Credential Registered!' : 'Registration Simulated'}
+              </h2>
+              <p className="mt-2 max-w-md text-sm text-white/40">
+                {result.mode === 'live'
+                  ? `${form.name} is now recorded on the Midnight ledger.`
+                  : `${form.name} was hashed locally. Nothing was submitted to a ledger.`}
               </p>
-              <div className="mt-6 w-full max-w-md space-y-2 text-left px-8">
+              <div className="mt-4">
+                <ExecutionModeBadge mode={result.mode} reason={result.fallbackReason} />
+              </div>
+              <div className="mt-6 w-full max-w-md space-y-2 px-8 text-left">
                 <div className="rounded-lg bg-black/30 p-3">
                   <p className="text-[10px] uppercase tracking-wider text-white/30">Credential Hash</p>
-                  <p className="mt-1 font-mono text-xs text-white/60 break-all">{result.hash}</p>
+                  <p className="mt-1 break-all font-mono text-xs text-white/60">{result.hash}</p>
                 </div>
                 <div className="rounded-lg bg-black/30 p-3">
-                  <p className="text-[10px] uppercase tracking-wider text-white/30">Transaction Hash</p>
-                  <p className="mt-1 font-mono text-xs text-white/60 break-all">{result.txHash}</p>
+                  <p className="text-[10px] uppercase tracking-wider text-white/30">
+                    {result.mode === 'live' ? 'Transaction Hash' : 'Placeholder Transaction Hash'}
+                  </p>
+                  <p className="mt-1 break-all font-mono text-xs text-white/60">{result.txHash}</p>
                 </div>
               </div>
               <div className="mt-6 flex gap-3">

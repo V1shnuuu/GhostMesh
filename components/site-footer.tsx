@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { Hexagon } from 'lucide-react';
-import { MOCK_CONTRACT_ADDRESS } from '../types';
+import { CONTRACT_ADDRESS, NETWORK_LABEL } from '../lib/midnight';
 
 const footerLinks = [
   {
@@ -50,7 +50,9 @@ export function SiteFooter() {
             </p>
             <div className="mt-4">
               <p className="text-[10px] uppercase tracking-wider text-white/15">Contract Address</p>
-              <p className="mt-1 font-mono text-[10px] text-white/20 break-all">{MOCK_CONTRACT_ADDRESS}</p>
+              <p className="mt-1 break-all font-mono text-[10px] text-white/20">
+                {CONTRACT_ADDRESS ?? `not deployed to ${NETWORK_LABEL}`}
+              </p>
             </div>
           </div>
 
@@ -90,7 +92,7 @@ export function SiteFooter() {
             © {new Date().getFullYear()} CipherNet. Built for Midnight Moonshots.
           </p>
           <p className="text-xs text-white/15">
-            Midnight Preprod · Compact v0.23
+            {NETWORK_LABEL} · Compact v0.23
           </p>
         </div>
       </div>

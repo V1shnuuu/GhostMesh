@@ -2,27 +2,43 @@ name: CI
 
 on:
   push:
-    branches: [ "main" ]
+    branches: ["main"]
   pull_request:
-    branches: [ "main" ]
+    branches: ["main"]
 
 jobs:
-  build-and-test:
+  verify:
+    name: Lint, typecheck, test, build
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v4
-    
-    - name: Use Node.js 22
-      uses: actions/setup-node@v4
-      with:
-        node-version: '22'
-        
-    - name: Install dependencies
-      run: npm install
-      
-    - name: Compile Compact Contract
-      run: npm run compile:managed
-      
-    - name: Run Tests
-      run: npm test
+      - uses: actions/checkout@v4
+
+      - name: Use Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # compactc is not on the runner, so this records the contract source hash
+      # and reports artifactStatus=source-only. It never fabricates circuits.
+      - name: Compile Compact contract
+        run: npm run compile:managed
+
+      - name: Verify contract privacy boundary
+        run: npm run verify:contract
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build

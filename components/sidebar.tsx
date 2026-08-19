@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { cn } from '../lib/utils';
+import { NETWORK_LABEL } from '../lib/midnight';
 import {
   LayoutDashboard,
   FilePlus,
@@ -36,7 +37,7 @@ export function Sidebar() {
         </div>
         <div>
           <span className="text-sm font-semibold text-white">CipherNet</span>
-          <p className="text-[10px] text-white/30 uppercase tracking-wider">Midnight Preprod</p>
+          <p className="text-[10px] uppercase tracking-wider text-white/30">{NETWORK_LABEL}</p>
         </div>
       </div>
 

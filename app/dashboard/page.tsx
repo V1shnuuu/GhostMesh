@@ -16,12 +16,14 @@ import {
   Check,
 } from 'lucide-react';
 import { useState } from 'react';
+import { NETWORK_ID, NETWORK_LABEL } from '../../lib/midnight';
 
 export default function DashboardPage() {
   const { wallet, credentials, activities, contractAddress, verificationCount, connect } = useWallet();
   const [copied, setCopied] = useState(false);
 
   const copyAddress = () => {
+    if (!contractAddress) return;
     navigator.clipboard.writeText(contractAddress);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -43,7 +45,7 @@ export default function DashboardPage() {
             Connect your Lace wallet to access the dashboard, register credentials, and run verifications.
           </p>
           <button
-            onClick={connect}
+            onClick={() => void connect()}
             className="mt-6 inline-flex items-center gap-2 rounded-xl border border-[rgba(0,245,160,0.25)] bg-[rgba(0,245,160,0.08)] px-6 py-3 text-sm font-medium text-white transition-all duration-300 hover:border-[rgba(0,245,160,0.4)] hover:bg-[rgba(0,245,160,0.14)]"
           >
             <Wallet className="h-4 w-4 text-[#00F5A0]" />
@@ -88,31 +90,37 @@ export default function DashboardPage() {
         />
         <StatCard
           label="Network"
-          value="Preprod"
+          value={NETWORK_ID}
           icon={<Globe className="h-5 w-5 text-[#00D9FF]" />}
-          trend="Active"
+          trend={contractAddress ? 'Contract deployed' : 'No contract deployed'}
         />
       </div>
 
       {/* Contract Info */}
       <GlowCard className="p-0">
         <div className="p-5">
-          <p className="text-xs font-medium uppercase tracking-wider text-white/30">Deployed Contract</p>
+          <p className="text-xs font-medium uppercase tracking-wider text-white/30">
+            {contractAddress ? 'Deployed Contract' : 'Contract'}
+          </p>
           <div className="mt-3 flex items-center gap-3">
-            <p className="font-mono text-sm text-white/70 break-all">{contractAddress}</p>
-            <button
-              onClick={copyAddress}
-              className="shrink-0 rounded-lg p-1.5 text-white/30 transition-colors hover:text-white/60 hover:bg-white/[0.04]"
-            >
-              {copied ? <Check className="h-3.5 w-3.5 text-[#00F5A0]" /> : <Copy className="h-3.5 w-3.5" />}
-            </button>
+            <p className="break-all font-mono text-sm text-white/70">
+              {contractAddress ?? 'Not deployed — set NEXT_PUBLIC_MIDNIGHT_CONTRACT_ADDRESS'}
+            </p>
+            {contractAddress && (
+              <button
+                onClick={copyAddress}
+                className="shrink-0 rounded-lg p-1.5 text-white/30 transition-colors hover:bg-white/[0.04] hover:text-white/60"
+              >
+                {copied ? <Check className="h-3.5 w-3.5 text-[#00F5A0]" /> : <Copy className="h-3.5 w-3.5" />}
+              </button>
+            )}
           </div>
           <div className="mt-3 flex items-center gap-4 text-xs text-white/30">
             <span className="flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#00F5A0]" />
-              Active
+              <span className={`h-1.5 w-1.5 rounded-full ${contractAddress ? 'bg-[#00F5A0]' : 'bg-amber-400'}`} />
+              {contractAddress ? 'Live circuit calls' : 'Simulation mode'}
             </span>
-            <span>Midnight Preprod</span>
+            <span>{NETWORK_LABEL}</span>
             <span>CredentialRegistry.compact</span>
           </div>
         </div>

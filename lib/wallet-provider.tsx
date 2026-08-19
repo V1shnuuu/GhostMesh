@@ -1,16 +1,35 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { WalletState, WalletStatus, Credential, ActivityEvent, ActivityEventType } from '../types';
-import { MOCK_CONTRACT_ADDRESS, MOCK_NETWORK } from '../types';
-import { connectLaceWallet, disconnectLaceWallet } from './midnight-mock';
+import {
+  CONTRACT_ADDRESS,
+  NETWORK_LABEL,
+  connectWallet,
+  disconnectWallet,
+  detectWallets,
+  isLiveModeConfigured,
+  preferredWalletKey,
+  resetMidnightSession,
+  restoreSession,
+  waitForWallets,
+  MidnightError,
+  type DetectedWallet,
+  type WalletSession,
+} from './midnight';
 
 interface WalletContextValue {
   wallet: WalletState;
+  /** Live DApp Connector session, or `null` when disconnected. */
+  session: WalletSession | null;
+  /** Midnight wallets detected in this browser. */
+  availableWallets: DetectedWallet[];
   credentials: Credential[];
   activities: ActivityEvent[];
-  contractAddress: string;
-  connect: () => Promise<void>;
+  contractAddress: string | null;
+  /** True when a deployed contract is configured and live circuit calls are attempted. */
+  liveMode: boolean;
+  connect: (walletKey?: string) => Promise<void>;
   disconnect: () => Promise<void>;
   addCredential: (cred: Credential) => void;
   removeCredential: (id: string) => void;
@@ -21,6 +40,8 @@ interface WalletContextValue {
 }
 
 const WalletContext = createContext<WalletContextValue | null>(null);
+
+const LAST_WALLET_KEY = 'ciphernet_last_wallet';
 
 function generateId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
@@ -45,41 +66,25 @@ function saveToStorage<T>(key: string, value: T): void {
   }
 }
 
-export function WalletProvider({ children }: { children: ReactNode }) {
-  const [wallet, setWallet] = useState<WalletState>({
-    status: 'disconnected',
-    address: null,
-    network: MOCK_NETWORK,
-    balance: null,
-  });
+const DISCONNECTED: WalletState = {
+  status: 'disconnected',
+  address: null,
+  network: NETWORK_LABEL,
+  balance: null,
+  walletName: null,
+  error: null,
+};
 
+export function WalletProvider({ children }: { children: ReactNode }) {
+  const [wallet, setWallet] = useState<WalletState>(DISCONNECTED);
+  const [availableWallets, setAvailableWallets] = useState<DetectedWallet[]>([]);
   const [credentials, setCredentials] = useState<Credential[]>([]);
   const [activities, setActivities] = useState<ActivityEvent[]>([]);
   const [verificationCount, setVerificationCount] = useState(0);
 
-  // Hydrate from localStorage on mount
-  useEffect(() => {
-    const savedWallet = loadFromStorage<WalletState | null>('ciphernet_wallet', null);
-    if (savedWallet && savedWallet.status === 'connected') {
-      setWallet(savedWallet);
-    }
-    setCredentials(loadFromStorage<Credential[]>('ciphernet_credentials', []));
-    setActivities(loadFromStorage<ActivityEvent[]>('ciphernet_activities', []));
-    setVerificationCount(loadFromStorage<number>('ciphernet_verifications', 0));
-  }, []);
-
-  // Persist to localStorage
-  useEffect(() => {
-    if (wallet.status === 'connected') {
-      saveToStorage('ciphernet_wallet', wallet);
-    } else {
-      localStorage.removeItem('ciphernet_wallet');
-    }
-  }, [wallet]);
-
-  useEffect(() => { saveToStorage('ciphernet_credentials', credentials); }, [credentials]);
-  useEffect(() => { saveToStorage('ciphernet_activities', activities); }, [activities]);
-  useEffect(() => { saveToStorage('ciphernet_verifications', verificationCount); }, [verificationCount]);
+  // The session holds live wallet callbacks, so it must not go through state
+  // serialisation or localStorage — only the wallet key is persisted.
+  const sessionRef = useRef<WalletSession | null>(null);
 
   const logActivity = useCallback(
     (type: ActivityEventType, title: string, description: string, txHash?: string) => {
@@ -96,31 +101,96 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     []
   );
 
-  const connect = useCallback(async () => {
-    setWallet((prev) => ({ ...prev, status: 'connecting' as WalletStatus }));
-    try {
-      const result = await connectLaceWallet();
+  const applySession = useCallback(
+    async (session: WalletSession) => {
+      sessionRef.current = session;
+      const balance = await session.readBalance().catch(() => null);
       setWallet({
         status: 'connected',
-        address: result.address,
-        network: result.network,
-        balance: `${(10 + Math.random() * 90).toFixed(4)} tMIDN`,
+        address: session.address,
+        network: `Midnight ${session.networkId}`,
+        balance,
+        walletName: session.wallet.name,
+        error: null,
       });
-      logActivity('wallet_connected', 'Wallet Connected', `Connected to ${result.network}`);
-    } catch {
-      setWallet((prev) => ({ ...prev, status: 'error' as WalletStatus }));
-    }
-  }, [logActivity]);
+      saveToStorage(LAST_WALLET_KEY, session.wallet.key);
+    },
+    []
+  );
+
+  // Hydrate local records, then try a silent reconnect if the wallet still
+  // considers this origin authorised.
+  useEffect(() => {
+    setCredentials(loadFromStorage<Credential[]>('ciphernet_credentials', []));
+    setActivities(loadFromStorage<ActivityEvent[]>('ciphernet_activities', []));
+    setVerificationCount(loadFromStorage<number>('ciphernet_verifications', 0));
+
+    let cancelled = false;
+    void (async () => {
+      const detected = await waitForWallets();
+      if (cancelled) return;
+      setAvailableWallets(detected);
+
+      const lastKey = loadFromStorage<string | null>(LAST_WALLET_KEY, null);
+      if (!lastKey || !detected.some((w) => w.key === lastKey)) return;
+
+      const session = await restoreSession(lastKey);
+      if (cancelled || !session) return;
+      await applySession(session);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [applySession]);
+
+  useEffect(() => { saveToStorage('ciphernet_credentials', credentials); }, [credentials]);
+  useEffect(() => { saveToStorage('ciphernet_activities', activities); }, [activities]);
+  useEffect(() => { saveToStorage('ciphernet_verifications', verificationCount); }, [verificationCount]);
+
+  const connect = useCallback(
+    async (walletKey?: string) => {
+      setWallet((prev) => ({ ...prev, status: 'connecting' as WalletStatus, error: null }));
+      try {
+        const session = await connectWallet(walletKey);
+        await applySession(session);
+        logActivity(
+          'wallet_connected',
+          'Wallet Connected',
+          `${session.wallet.name} on Midnight ${session.networkId}`
+        );
+      } catch (error) {
+        const message =
+          error instanceof MidnightError
+            ? error.message
+            : error instanceof Error
+              ? error.message
+              : 'Could not connect to a Midnight wallet.';
+        sessionRef.current = null;
+        setWallet({ ...DISCONNECTED, status: 'error', error: message });
+      }
+    },
+    [applySession, logActivity]
+  );
 
   const disconnect = useCallback(async () => {
-    await disconnectLaceWallet();
-    setWallet({
-      status: 'disconnected',
-      address: null,
-      network: MOCK_NETWORK,
-      balance: null,
-    });
-    logActivity('wallet_disconnected', 'Wallet Disconnected', 'Lace wallet disconnected');
+    const session = sessionRef.current;
+    const { walletStillAuthorized } = await disconnectWallet(session);
+
+    // Drop every derived handle: providers, contract, session, persisted key.
+    sessionRef.current = null;
+    resetMidnightSession();
+    localStorage.removeItem(LAST_WALLET_KEY);
+    setWallet(DISCONNECTED);
+    setAvailableWallets(detectWallets());
+
+    logActivity(
+      'wallet_disconnected',
+      'Wallet Disconnected',
+      walletStillAuthorized
+        ? 'Session cleared. Revoke this site in your wallet to remove its authorisation entirely.'
+        : 'Session cleared and the wallet no longer authorises this site.'
+    );
   }, [logActivity]);
 
   const addCredential = useCallback((cred: Credential) => {
@@ -144,9 +214,12 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     <WalletContext.Provider
       value={{
         wallet,
+        session: sessionRef.current,
+        availableWallets,
         credentials,
         activities,
-        contractAddress: MOCK_CONTRACT_ADDRESS,
+        contractAddress: CONTRACT_ADDRESS,
+        liveMode: isLiveModeConfigured(),
         connect,
         disconnect,
         addCredential,
@@ -167,3 +240,5 @@ export function useWallet() {
   if (!ctx) throw new Error('useWallet must be used within <WalletProvider>');
   return ctx;
 }
+
+export { preferredWalletKey };

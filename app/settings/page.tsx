@@ -5,7 +5,7 @@ import { Sidebar } from '../../components/sidebar';
 import { WalletButton } from '../../components/wallet-button';
 import { motion } from 'framer-motion';
 import { Wallet, Globe, Trash2, LogOut, Hexagon, Copy, Check } from 'lucide-react';
-import { MOCK_CONTRACT_ADDRESS, MOCK_NETWORK } from '../../types';
+import { CONTRACT_ADDRESS, NETWORK_LABEL } from '../../lib/midnight';
 import { useState } from 'react';
 
 export default function SettingsPage() {
@@ -13,7 +13,8 @@ export default function SettingsPage() {
   const [copied, setCopied] = useState(false);
 
   const copyAddress = () => {
-    navigator.clipboard.writeText(MOCK_CONTRACT_ADDRESS);
+    if (!CONTRACT_ADDRESS) return;
+    navigator.clipboard.writeText(CONTRACT_ADDRESS);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -104,15 +105,19 @@ export default function SettingsPage() {
               <div className="px-6 py-5 space-y-4">
                 <div>
                   <p className="text-xs text-white/30 uppercase tracking-wider">Network</p>
-                  <p className="mt-1 text-sm text-white">{MOCK_NETWORK}</p>
+                  <p className="mt-1 text-sm text-white">{wallet.network || NETWORK_LABEL}</p>
                 </div>
                 <div>
                   <p className="text-xs text-white/30 uppercase tracking-wider">Contract Address</p>
                   <div className="mt-1 flex items-center gap-2">
-                    <p className="font-mono text-xs text-white/60 break-all">{MOCK_CONTRACT_ADDRESS}</p>
-                    <button onClick={copyAddress} className="shrink-0 p-1 text-white/30 hover:text-white/60">
-                      {copied ? <Check className="h-3 w-3 text-[#00F5A0]" /> : <Copy className="h-3 w-3" />}
-                    </button>
+                    <p className="break-all font-mono text-xs text-white/60">
+                      {CONTRACT_ADDRESS ?? 'Not deployed — set NEXT_PUBLIC_MIDNIGHT_CONTRACT_ADDRESS'}
+                    </p>
+                    {CONTRACT_ADDRESS && (
+                      <button onClick={copyAddress} className="shrink-0 p-1 text-white/30 hover:text-white/60">
+                        {copied ? <Check className="h-3 w-3 text-[#00F5A0]" /> : <Copy className="h-3 w-3" />}
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

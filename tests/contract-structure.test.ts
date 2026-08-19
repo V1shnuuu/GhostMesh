@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -39,10 +41,18 @@ describe('CredentialRegistry Compact privacy boundary', () => {
   });
 
   it('keeps managed artifacts honest about toolchain output status', async () => {
+    const root = process.cwd();
     const manifest = JSON.parse(
-      await readFile(path.join(process.cwd(), 'managed', 'CredentialRegistry.manifest.json'), 'utf8')
-    ) as { note?: string };
+      await readFile(path.join(root, 'managed', 'CredentialRegistry.manifest.json'), 'utf8')
+    ) as { artifactStatus?: string; sourceHash?: string };
 
-    expect(manifest.artifactStatus).toBe('compiled');
+    // "compiled" may only be claimed when compactc actually produced output.
+    expect(['compiled', 'source-only']).toContain(manifest.artifactStatus);
+    if (manifest.artifactStatus === 'compiled') {
+      expect(existsSync(path.join(root, 'managed', 'CredentialRegistry'))).toBe(true);
+    }
+
+    const source = await readFile(path.join(root, 'contracts', 'CredentialRegistry.compact'), 'utf8');
+    expect(manifest.sourceHash).toBe(createHash('sha256').update(source).digest('hex'));
   });
 });
