@@ -8,19 +8,21 @@
  * executes the circuit locally, proves it on the user's proof server, has Lace
  * balance and sign the result, and submits it.
  *
- * The compiled artifacts come from `compactc` (see `npm run compile:managed`).
+ * The compiled artifacts come from `compact compile` (see `npm run compile:managed`).
  * They are large and network-specific, so they are loaded on demand rather than
  * bundled — {@link loadCompiledContract} explains what is expected where.
  */
 
 import type { FinalizedCallTxData } from '@midnight-ntwrk/midnight-js-contracts';
 
-import { CONTRACT_ADDRESS, PRIVATE_STATE_ID } from './config';
+import { CONTRACT_ADDRESS, PRIVATE_STATE_ID, ZK_CONFIG_BASE_URL } from './config';
 import type { WalletSession } from './connector';
 import { MidnightError } from './errors';
 import { buildProviders } from './providers';
 
 /** Circuits exported by `contracts/CredentialRegistry.compact`. */
+const CONTRACT_NAME = 'CredentialRegistry';
+
 export type CircuitId = 'registerCredential' | 'verifyCredential' | 'isCredentialActive';
 
 /** What the UI needs to report a completed on-chain call. */
@@ -36,28 +38,45 @@ export interface CircuitCallResult {
 }
 
 /**
- * Loads the `compactc` output for `CredentialRegistry`.
+ * Loads the compiled Compact artifacts for `CredentialRegistry`.
  *
- * `npm run compile:managed` writes the compiler's TypeScript/JS contract module to
- * `managed/CredentialRegistry/contract/index.cjs` and copies the ZK artifacts to
- * `public/midnight/CredentialRegistry/{zkir,keys}` so the browser can fetch them.
- * The module is resolved through a variable specifier so that a checkout without
- * compiled artifacts still builds — a missing module surfaces as `NO_ZK_ARTIFACTS`.
+ * `npm run compile:managed` runs `compact compile` and publishes the compiler's
+ * output to `public/midnight/CredentialRegistry/{contract,zkir,keys}`. The
+ * browser runtime-imports `contract/index.js` from there and fetches the ZK
+ * assets over HTTP via `FetchZkConfigProvider`.
+ *
+ * The specifier is held in a variable so webpack does not try to resolve it at
+ * build time — a checkout without compiled artifacts still builds, and a missing
+ * module surfaces as `NO_ZK_ARTIFACTS` at call time instead.
  */
 async function loadCompiledContract(): Promise<unknown> {
-  const specifier = process.env.NEXT_PUBLIC_MIDNIGHT_CONTRACT_MODULE ?? '@ciphernet/credential-registry';
+  const specifier =
+    process.env.NEXT_PUBLIC_MIDNIGHT_CONTRACT_MODULE ??
+    `${ZK_CONFIG_BASE_URL}/contract/index.js`;
+
   try {
-    const artifacts = (await import(/* webpackIgnore: true */ specifier)) as Record<string, unknown>;
-    const compiled = artifacts.CredentialRegistry ?? artifacts.contract ?? artifacts.default;
-    if (!compiled) {
-      throw new Error(`"${specifier}" does not export a compiled contract.`);
+    const [artifacts, { CompiledContract }] = await Promise.all([
+      import(/* webpackIgnore: true */ specifier) as Promise<Record<string, unknown>>,
+      import('@midnight-ntwrk/midnight-js-protocol/compact-js'),
+    ]);
+
+    const ctor = artifacts.Contract ?? artifacts.CredentialRegistry ?? artifacts.default;
+    if (!ctor) {
+      throw new Error(`"${specifier}" does not export a compiled Contract.`);
     }
-    return compiled;
+
+    return CompiledContract.make(CONTRACT_NAME, ctor as never).pipe(
+      // Every circuit argument in CredentialRegistry.compact is a public
+      // parameter; the contract declares no witnesses, so there are none to bind.
+      CompiledContract.withVacantWitnesses,
+      // Relative to the ZK config provider's base URL.
+      CompiledContract.withCompiledFileAssets(CONTRACT_NAME)
+    );
   } catch (cause) {
     throw new MidnightError(
       'NO_ZK_ARTIFACTS',
       'Compiled Compact artifacts are not available in this build. Run `npm run compile:managed` ' +
-        'with the Midnight Compact toolchain installed (compactc) to generate them.',
+        'with the Compact toolchain installed to generate them.',
       { cause }
     );
   }
@@ -74,7 +93,7 @@ async function findRegistry(session: WalletSession): Promise<FoundRegistry> {
     throw new MidnightError(
       'NO_CONTRACT_ADDRESS',
       'NEXT_PUBLIC_MIDNIGHT_CONTRACT_ADDRESS is not set, so there is no deployed ' +
-        'CredentialRegistry to call. Deploy with `npm run deploy:preview` first.'
+        'CredentialRegistry to call. Deploy with `npm run deploy:preprod` first.'
     );
   }
   if (found?.address === CONTRACT_ADDRESS) return found.contract;
