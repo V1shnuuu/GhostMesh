@@ -8,6 +8,22 @@
 
 <https://cipher-net-eight.vercel.app/>
 
+## Contract Address
+
+| Network | Address |
+|---------|---------|
+| Preprod | **NOT YET DEPLOYED** — see the deploy runbook below |
+
+> No `CredentialRegistry` contract has been deployed to Preprod yet, so there is
+> no address to publish. An earlier revision of this README carried a
+> placeholder hex string that was never a real deployment; it has been removed
+> rather than left to mislead.
+>
+> Deploy with [Running against a live network](#running-against-a-live-network),
+> then set `NEXT_PUBLIC_MIDNIGHT_CONTRACT_ADDRESS` and paste the address into the
+> table above. Nothing else in the code has to change — the same call path goes
+> live the moment that variable is set.
+
 ## Project Status
 
 **Prototype, wired to the real Midnight stack.**
@@ -17,7 +33,7 @@
 | Compact contract (`contracts/CredentialRegistry.compact`) | Complete |
 | Midnight.js SDK integration | Complete — real packages, real call path |
 | Lace wallet connect / disconnect | Complete via `@midnight-ntwrk/dapp-connector-api` |
-| Circuit calls from the frontend | Complete — `findDeployedContract` → `callTx.<circuit>()` |
+| Circuit calls from the frontend | Complete — `findDeployedContract` → `callTx.CIRCUIT()` |
 | Local proof generation | Complete — proofs are built on the user's own proof server |
 | Contract deployed to a public network | **Not yet.** No address is published. |
 
@@ -63,7 +79,7 @@ Every package below is a declared dependency in `package.json` and imported from
 | Package | Used in | For |
 |---|---|---|
 | `@midnight-ntwrk/dapp-connector-api` | `lib/midnight/connector.ts` | Wallet discovery, connect, sign, submit |
-| `@midnight-ntwrk/midnight-js-contracts` | `lib/midnight/contract.ts` | `findDeployedContract`, `callTx.<circuit>()` |
+| `@midnight-ntwrk/midnight-js-contracts` | `lib/midnight/contract.ts` | `findDeployedContract`, `callTx.CIRCUIT()` |
 | `@midnight-ntwrk/midnight-js-types` | `lib/midnight/providers.ts` | `MidnightProviders` interfaces |
 | `@midnight-ntwrk/midnight-js-network-id` | `lib/midnight/providers.ts` | `setNetworkId` |
 | `@midnight-ntwrk/midnight-js-indexer-public-data-provider` | `lib/midnight/providers.ts` | Ledger state + tx watching |
@@ -131,7 +147,7 @@ Form (name, issuer, credential id, description)
         │
         ▼
 deriveCredentialHashes()          SHA-256, in the browser
-        │                         credentialHash = H("ciphernet:v1:<id>:<issuer>:<name>")
+        │                         credentialHash = H("ciphernet:v1:ID:ISSUER:NAME")
         │                         issuerHash     = H(issuer)
         ▼
 runRegisterCredential()
@@ -209,6 +225,51 @@ npm run build             next build + server tsc
 
 ---
 
+## File Structure
+
+```
+CipherNet/
+├── contracts/
+│   └── CredentialRegistry.compact   Compact source: ledger state + 3 circuits
+├── managed/                         compactc output + source-hash manifest
+├── src/
+│   ├── components/
+│   │   ├── WalletConnect.tsx        wallet connect/disconnect UI
+│   │   └── CircuitCall.tsx          circuit call button + result display
+│   └── hooks/
+│       └── useMidnight.ts           Midnight.js SDK hook
+├── lib/
+│   ├── midnight/                    SDK layer (connector, providers, contract)
+│   └── wallet-provider.tsx          React context holding the wallet session
+├── app/                             Next.js App Router routes
+├── components/                      shared UI (execution-mode badge, layout)
+├── tests/                           Vitest: privacy boundary + SDK wiring
+├── public/
+├── .github/workflows/ci.yml
+├── README.md
+├── package.json
+└── next.config.mjs
+```
+
+The challenge spec lists `App.tsx` / `main.tsx` / `vite.config.ts`. This project
+uses **Next.js**, which the spec allows in place of Vite; the App Router's `app/`
+directory replaces `App.tsx` and `main.tsx`, and `next.config.mjs` replaces
+`vite.config.ts`. The three spec-named modules — `WalletConnect.tsx`,
+`CircuitCall.tsx` and `useMidnight.ts` — sit at the exact paths given.
+
+## Networks
+
+Endpoints match the official `create-mn-app` scaffolder. Note that network ids
+are lowercase — `preprod`, not `Preprod`; the wallet reports the lowercase form
+and a mismatch is refused at connect time.
+
+| | preprod | preview |
+|---|---|---|
+| Indexer | `indexer.preprod.midnight.network/api/v4/graphql` | `indexer.preview.midnight.network/api/v4/graphql` |
+| Node | `rpc.preprod.midnight.network` | `rpc.preview.midnight.network` |
+| Proof server | `127.0.0.1:6300` (yours) | `127.0.0.1:6300` (yours) |
+| Faucet | [nethermind.dev](https://midnight-tmnight-preprod.nethermind.dev) | [nethermind.dev](https://midnight-tmnight-preview.nethermind.dev) |
+
 ## Tech Stack
 
 Compact (Midnight smart contract language) · Midnight.js · Next.js 15 (App
@@ -217,9 +278,14 @@ Router, React 19) · TypeScript · Tailwind CSS · Vitest.
 ## Prerequisites
 
 - Node.js v22+
-- For live circuit calls: the [Lace wallet](https://www.lace.io/) with the
-  Midnight extension, Docker (for the proof server), and the
-  [Compact toolchain](https://docs.midnight.network/relnotes/compact).
+- [Lace wallet](https://www.lace.io/) with the Midnight extension, on **preprod**
+- Docker (runs the local proof server)
+- The Compact toolchain. It is **not an npm package** — install it with:
+
+```bash
+curl --proto '=https' --tlsv1.2 -LsSf   https://github.com/midnightntwrk/compact/releases/latest/download/compact-installer.sh | sh
+compact --version
+```
 
 ## Setup & Run Locally
 
@@ -237,21 +303,32 @@ mode and labels every result as such.
 ## Running against a live network
 
 ```bash
-# 1. Compile the contract (requires compactc; set COMPACT_HOME or put it on PATH)
+# 1. Compile the circuits (needs the `compact` toolchain from Prerequisites)
 npm run compile:managed
 
-# 2. Start a local proof server — proving sees your private witness, so it runs
-#    on your machine, never a shared host
+# 2. Start the local proof server. Proving sees your private witness, so it runs
+#    on your machine — never a shared host.
 npm run proof-server
 
-# 3. Check deployment prerequisites, then deploy with the Midnight CLI
-npm run deploy:preview
-
-# 4. Put the deployed address in .env.local
-echo 'NEXT_PUBLIC_MIDNIGHT_CONTRACT_ADDRESS=<address>' >> .env.local
+# 3. Deploy to Preprod. On first run this generates a wallet, prints its 24-word
+#    recovery phrase, and waits while you fund the address from the faucet:
+#    https://midnight-tmnight-preprod.nethermind.dev
+npm run deploy:preprod
 
 npm run dev
 ```
+
+`deploy:preprod` writes the contract address into `.env.local` and the Contract
+Address table above automatically, so the two cannot drift apart. To set an
+address obtained some other way:
+
+```bash
+npm run set:contract -- PASTE_ADDRESS_HERE
+```
+
+To reuse an existing wallet instead of generating one, set
+`MIDNIGHT_WALLET_MNEMONIC` (your Lace recovery phrase) or `MIDNIGHT_WALLET_SEED`
+before deploying.
 
 Connect Lace on the matching network and the badge on every result switches from
 *Simulated* to *On-chain*.
@@ -262,7 +339,7 @@ Connect Lace on the matching network and the badge on every result switches from
 npm test
 ```
 
-19 tests across three suites: the Compact privacy boundary, the Midnight.js SDK
+22 tests across three suites: the Compact privacy boundary, the Midnight.js SDK
 wiring, and the credential hashing helpers.
 
 ## Product Proposal
@@ -271,7 +348,12 @@ See [PROPOSAL.md](PROPOSAL.md).
 
 ## Demo Video
 
-[Watch on Google Drive](https://drive.google.com/file/d/1qSTCJ1zUBWI6814CqAIUMZOS4XBFF3aY/view?usp=sharing)
+**[PLACEHOLDER — re-recording against the current build]**
+
+The [previous recording](https://drive.google.com/file/d/1qSTCJ1zUBWI6814CqAIUMZOS4XBFF3aY/view?usp=sharing)
+predates the Midnight.js rewiring: it shows the old mock-backed flow, without the
+wallet picker or the execution-mode badges. It is kept here only for history and
+does not represent the code in this repository.
 
 ---
 
