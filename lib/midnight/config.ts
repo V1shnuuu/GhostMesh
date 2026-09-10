@@ -9,8 +9,14 @@
  * to obtain each value.
  */
 
+import { NETWORK_CONFIGS, normalizeNetworkId, type NetworkId } from './networks';
+
 /** Named Midnight network the dApp asks the wallet to connect to. */
-export const NETWORK_ID = process.env.NEXT_PUBLIC_MIDNIGHT_NETWORK_ID ?? 'TestNet';
+export const NETWORK_ID: NetworkId = normalizeNetworkId(
+  process.env.NEXT_PUBLIC_MIDNIGHT_NETWORK_ID
+);
+
+const NETWORK = NETWORK_CONFIGS[NETWORK_ID];
 
 /** Address of the deployed `CredentialRegistry` contract, or `null` when not deployed. */
 export const CONTRACT_ADDRESS = process.env.NEXT_PUBLIC_MIDNIGHT_CONTRACT_ADDRESS || null;
@@ -20,8 +26,10 @@ export const CONTRACT_ADDRESS = process.env.NEXT_PUBLIC_MIDNIGHT_CONTRACT_ADDRES
  * its own preferred endpoints via `getConfiguration()`/`serviceUriConfig()` and
  * those always win, because the user may have privacy reasons for their choice.
  */
-export const FALLBACK_INDEXER_URI = process.env.NEXT_PUBLIC_MIDNIGHT_INDEXER_URI || null;
-export const FALLBACK_INDEXER_WS_URI = process.env.NEXT_PUBLIC_MIDNIGHT_INDEXER_WS_URI || null;
+export const FALLBACK_INDEXER_URI =
+  process.env.NEXT_PUBLIC_MIDNIGHT_INDEXER_URI || NETWORK.indexer;
+export const FALLBACK_INDEXER_WS_URI =
+  process.env.NEXT_PUBLIC_MIDNIGHT_INDEXER_WS_URI || NETWORK.indexerWS;
 
 /**
  * Local proof server. Proof generation is intentionally *not* a hosted service:
@@ -30,11 +38,14 @@ export const FALLBACK_INDEXER_WS_URI = process.env.NEXT_PUBLIC_MIDNIGHT_INDEXER_
  * `midnightnetwork/proof-server`.
  */
 export const FALLBACK_PROOF_SERVER_URI =
-  process.env.NEXT_PUBLIC_MIDNIGHT_PROOF_SERVER_URI || 'http://127.0.0.1:6300';
+  process.env.NEXT_PUBLIC_MIDNIGHT_PROOF_SERVER_URI || NETWORK.proofServer;
+
+/** Faucet for this network, shown in the UI when a wallet has no tNIGHT. */
+export const FAUCET_URL = NETWORK.faucet;
 
 /**
- * Base URL serving the `compactc` output (`zkir/`, `keys/`). Defaults to the
- * artifacts published under `public/midnight/` by `npm run compile:managed`.
+ * Base URL serving the `compact compile` output (`zkir/`, `keys/`). Defaults to
+ * the artifacts published under `public/midnight/` by `npm run compile:managed`.
  */
 export const ZK_CONFIG_BASE_URL =
   process.env.NEXT_PUBLIC_MIDNIGHT_ZK_CONFIG_BASE_URL || '/midnight/CredentialRegistry';
