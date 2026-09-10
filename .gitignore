@@ -13,3 +13,7 @@ coverage
 managed/**/*.tmp
 managed/CredentialRegistry/
 public/midnight/
+
+# Wallet seed + deployment record written by scripts/deploy-contract.ts
+.midnight-state.json
+.midnight-wallet-state/

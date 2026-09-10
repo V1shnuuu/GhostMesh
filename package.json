@@ -19,7 +19,10 @@
     "verify:contract": "tsx scripts/verify-contract.ts",
     "compile:managed": "tsx scripts/compile-managed.ts",
     "deploy:preview": "tsx scripts/deploy-preview.ts",
-    "proof-server": "docker run --rm -p 6300:6300 midnightnetwork/proof-server -- \"midnight-proof-server --network testnet\""
+    "proof-server": "docker run --rm -p 6300:6300 midnightnetwork/proof-server -- \"midnight-proof-server --network testnet\"",
+    "set:contract": "tsx scripts/set-contract-address.ts",
+    "deploy": "tsx scripts/deploy-contract.ts",
+    "deploy:preprod": "tsx scripts/deploy-contract.ts --network preprod"
   },
   "dependencies": {
     "@midnight-ntwrk/compact-runtime": "^0.16.0",
@@ -30,10 +33,13 @@
     "@midnight-ntwrk/midnight-js-indexer-public-data-provider": "^4.1.1",
     "@midnight-ntwrk/midnight-js-level-private-state-provider": "^4.1.1",
     "@midnight-ntwrk/midnight-js-network-id": "^4.1.1",
+    "@midnight-ntwrk/midnight-js-node-zk-config-provider": "^4.1.1",
     "@midnight-ntwrk/midnight-js-protocol": "^4.1.1",
     "@midnight-ntwrk/midnight-js-types": "^4.1.1",
     "@midnight-ntwrk/midnight-js-utils": "^4.1.1",
+    "@midnight-ntwrk/wallet-sdk": "^1.2.0",
     "@radix-ui/react-dialog": "^1.1.20",
+    "@scure/bip39": "^2.2.0",
     "clsx": "^2.1.1",
     "cors": "^2.8.5",
     "express": "^4.21.2",
@@ -42,7 +48,9 @@
     "next": "^15.1.6",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "rxjs": "^7.8.2",
     "tailwind-merge": "^2.5.5",
+    "ws": "^8.21.3",
     "zod": "^3.24.1"
   },
   "devDependencies": {
@@ -52,6 +60,7 @@
     "@types/node": "^22.10.7",
     "@types/react": "^19.0.2",
     "@types/react-dom": "^19.0.2",
+    "@types/ws": "^8.18.1",
     "autoprefixer": "^10.4.20",
     "eslint": "^9.17.0",
     "eslint-config-next": "^15.1.6",
