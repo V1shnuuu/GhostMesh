@@ -4,6 +4,7 @@ import { useWallet } from '../../lib/wallet-provider';
 import { StatCard } from '../../components/stat-card';
 import { ActivityTimeline } from '../../components/activity-timeline';
 import { GlowCard } from '../../components/glow-card';
+import { CircuitCall } from '../../src/components/CircuitCall';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
 import {
@@ -125,6 +126,9 @@ export default function DashboardPage() {
           </div>
         </div>
       </GlowCard>
+
+      {/* Direct circuit call — the shortest path from wallet to ledger. */}
+      <CircuitCall />
 
       {/* Quick Actions + Activity */}
       <div className="grid gap-6 lg:grid-cols-[1fr_1.2fr]">
